@@ -88,6 +88,8 @@ interface Swap {
   amountOut?: number | null     // set once returned
   senderParty?: string | null   // the party that funded (output is returned here)
   error?: string | null
+  venue?: 'pool' | 'launchpad'  // SDK 1.5.0+
+  networkFee?: { amount: number; symbol: string } | null // launchpad swaps: CC network fee
 }
 ```
 
@@ -103,6 +105,23 @@ interface Swap {
 | `amountOut` | The returned amount of `outSymbol`; set once `status` is `returned`. |
 | `senderParty` | The party that funded the deposit; the output is returned here. |
 | `error` | Set when `status` is `failed`. |
+| `venue` | `pool` for a OneSwap pool, `launchpad` for a graduated launchpad token's pool. |
+| `networkFee` | Launchpad swaps only. The CC network fee taken from the CC side of the swap: the most it can be until the swap returns, then the fee actually taken. |
+
+## `LaunchpadToken`
+
+Returned by [`swaps.launchpadTokens`](/reference/sdk-methods#swaps-launchpadtokens).
+
+```typescript
+interface LaunchpadToken {
+  symbol: string   // e.g. 'BLESSA'
+  name: string
+  coinId: string
+  poolId: string   // 'launchpad:<coinId>', accepted by createSwap({ poolId })
+  admin: string    // on-ledger InstrumentId
+  id: string
+}
+```
 
 ## `GetQuoteArgs`
 

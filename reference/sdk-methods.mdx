@@ -38,7 +38,7 @@ const oneswap = new OneSwap({
 
 Create a swap. Returns a [`Swap`](/reference/types#swap) in status `awaiting_deposit`, carrying the `depositParty` your end-user must fund and the `deadline` they must beat.
 
-<Info>SDK 1.3.0 added the optional `poolId` argument.</Info>
+<Info>SDK 1.3.0 added the optional `poolId` argument. SDK 1.5.0 added graduated launchpad tokens; see [`swaps.launchpadTokens`](#swaps-launchpadtokens).</Info>
 
 ```typescript
 oneswap.swaps.createSwap(args: {
@@ -71,7 +71,8 @@ oneswap.swaps.createSwap(args: {
 <ParamField path="poolId" type="string">
   Pin the swap to a specific visible or API-key-authorized pool. The pool must trade exactly
   `inSymbol`/`outSymbol`. Pass the `poolId` returned by `quotes.get` to settle against the pool
-  you quoted.
+  you quoted, or a graduated launchpad token's `poolId` (`launchpad:<coinId>`) from
+  `swaps.launchpadTokens`.
 </ParamField>
 
 <ParamField path="minOut" type="number">
@@ -100,6 +101,7 @@ console.log(swap.deadline)     // ISO timestamp
 ```
 
 Throws if `{ inSymbol, outSymbol }` has no pool available to the API key (`no pool for IN/OUT`),
+if a launchpad token in the pair has not graduated yet (HTTP 400),
 if the specified `poolId` is unavailable or trades a different pair, or `OpenSwapExistsError`
 if the `userRef` already has an open swap. See [Error handling](/guides/error-handling).
 
@@ -107,6 +109,28 @@ if the `userRef` already has an open swap. See [Error handling](/guides/error-ha
   `oneswap.escrow` — the 1.0.0 name for this namespace — still works as a deprecated alias of
   the same instance.
 </Note>
+
+## `swaps.launchpadTokens`
+
+<Info>Added in SDK 1.5.0.</Info>
+
+The graduated launchpad tokens that `createSwap` can trade against CC. A token is listed only
+once it has graduated and its liquidity is in its pool; tokens still on their bonding curve are
+never listed and cannot be swapped.
+
+```typescript
+oneswap.swaps.launchpadTokens(): Promise<LaunchpadToken[]>
+```
+
+```typescript
+const tokens = await oneswap.swaps.launchpadTokens()
+const blessa = tokens.find((t) => t.symbol === 'BLESSA')
+if (blessa) {
+  await oneswap.swaps.createSwap({ userRef: 'user-1', inSymbol: 'CC', amountIn: 100, outSymbol: blessa.symbol, poolId: blessa.poolId })
+}
+```
+
+See [Graduated launchpad tokens](/guides/swaps#graduated-launchpad-tokens).
 
 ## `swaps.getSwap`
 
