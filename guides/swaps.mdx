@@ -129,6 +129,39 @@ Every swap settles against exactly **one pool**. The `{ inSymbol, outSymbol }` p
 SDK 1.3.0 and later accept `poolId` in `createSwap`. Pass the `poolId` returned by `quotes.get`
 to guarantee that settlement uses the pool you quoted.
 
+## Graduated launchpad tokens
+
+SDK 1.5.0 and later swap **graduated** OneSwap launchpad tokens against CC, with the same
+`createSwap` call and deposit flow as any other swap:
+
+```typescript
+const tokens = await oneswap.swaps.launchpadTokens()
+// [{ symbol: 'BLESSA', name: 'Blessa', coinId: '...', poolId: 'launchpad:...', admin, id }, ...]
+
+const swap = await oneswap.swaps.createSwap({
+  userRef: 'user-1042',
+  inSymbol: 'CC',
+  amountIn: 100,
+  outSymbol: 'BLESSA',
+})
+console.log(swap.venue)      // 'launchpad'
+console.log(swap.networkFee) // { amount: 0.42, symbol: 'CC' }
+```
+
+- Only a token that has **graduated** and whose liquidity has moved to its pool can be swapped.
+  A token still on its launchpad bonding curve is refused with HTTP 400 (`BLESSA has not
+  graduated from the launchpad yet; only graduated launchpad tokens can be swapped`) before an
+  intent or deposit wallet is created. A token that is graduating right now answers HTTP 409;
+  retry shortly.
+- A launchpad token swaps only against CC, in either direction.
+- A pair that a OneSwap pool trades always settles on that pool. The launchpad is used only when
+  no pool trades the pair. Pass the token's `poolId` (`launchpad:<coinId>`) to pin a swap to it.
+- The network fee is taken in CC from the CC side of the swap: from the deposit of a buy, from
+  the proceeds of a sell. `swap.networkFee.amount` shows it, and it never exceeds the amount
+  shown at creation. The token's pool also charges its own trading fee, already reflected in
+  `minOut`.
+- `slippageBps` accepts `0`–`5000` for launchpad tokens.
+
 ## Network fee comes from the input
 
 A per-swap network fee is taken **from the input token** to cover the on-chain settlement cost. It is priced **live for every swap** — the measured cost of settling the swap on Canton (the swap's traffic size × the network's current price per MB, plus a small buffer), converted into the input token — so it tracks the real cost rather than a fixed amount (typically around **$1.5–2** at recent network prices, and it moves with the network). Your end-user's wallet needs no CC or gas of any kind — they only ever send the input token. Account for this when you quote amounts to your users: the output reflects the input minus this network fee and the pool's 0.30% swap fee.
