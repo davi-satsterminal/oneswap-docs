@@ -21,9 +21,11 @@ Any token creator can register a site from **My launches → dApps** on [OneSwap
 
 1. Sign in with the wallet that created the token. Select your token in **My launches → dApps** on [DevNet](https://devnet.oneswap.cc/launchpad/launches?tab=dapps) or [mainnet](https://www.oneswap.cc/launchpad/launches?tab=dapps). Each token has one registered app. You can add multiple experiences inside it.
 2. Choose **Register your website**. Enter the name members should see, the exact HTTPS origin listed as your token’s official website and a return URL on that same origin. For example, use `https://members.example.com` and `https://members.example.com/callback`. Your server must handle that path.
-3. Under **Website settings**, generate the DNS TXT record, publish it and select **Check verification**. For a standard `<project>.vercel.app` origin, the dashboard also offers a file you can publish at the displayed path. The file must be public and return the displayed value without a redirect. Renew verification before the seven-day expiry shown in the dashboard.
+3. Under **Website settings**, generate the DNS TXT record, publish it and select **Check verification**. For a standard `<project>.vercel.app` origin, publish the verification file at the displayed URL. It must be publicly readable and return the displayed value without a redirect. Leave the record or file in place so OneSwap can check ownership automatically.
 4. In **Server keys**, select **Create server key**. Copy the app ID and store the new secret in your backend’s secret manager, or download the backend configuration while the key is available. The secret is shown once. Keep the file out of source control, browser builds and logs.
 5. For a first holder experience, add a **Holder requirement** with ID `holder` and a minimum of one token. Under **Experiences**, create `member-area`, select the requirement and choose **Free**. Your backend checks that requirement before it serves the member area.
+
+To check ownership yourself, open **Website settings** and select **Recheck now**. If a check fails, the dashboard shows whether your website is still verified while OneSwap retries. If it asks for a new proof, select **Generate new proof**, publish the value shown and select **Check verification**.
 
 ## Install the SDK
 
