@@ -71,7 +71,8 @@ oneswap.swaps.createSwap(args: {
 <ParamField path="poolId" type="string">
   Pin the swap to a specific visible or API-key-authorized pool. The pool must trade exactly
   `inSymbol`/`outSymbol`. Pass the `poolId` returned by `quotes.get` to settle against the pool
-  you quoted.
+  you quoted. A graduated launchpad token's pool is `launchpad:<coinId>`; see
+  [Graduated launchpad tokens](/guides/launchpad-swaps).
 </ParamField>
 
 <ParamField path="minOut" type="number">
@@ -102,6 +103,9 @@ console.log(swap.deadline)     // ISO timestamp
 Throws if `{ inSymbol, outSymbol }` has no pool available to the API key (`no pool for IN/OUT`),
 if the specified `poolId` is unavailable or trades a different pair, or `OpenSwapExistsError`
 if the `userRef` already has an open swap. See [Error handling](/guides/error-handling).
+
+Swaps on a graduated launchpad token's pool also set `venue: 'launchpad'` and `networkFee`
+(the CC network fee). A token still on its bonding curve is refused with HTTP 400.
 
 <Note>
   `oneswap.escrow` — the 1.0.0 name for this namespace — still works as a deprecated alias of
@@ -225,6 +229,26 @@ try {
 }
 ```
 
+## `swaps.launchpadTokens`
+
+<Info>Added in SDK 1.5.0.</Info>
+
+Graduated launchpad tokens that can be swapped against CC, each with the `poolId` to pass to
+`quotes.get` or `createSwap`. Tokens still on their bonding curve are never listed. Returns
+[`LaunchpadToken[]`](/reference/types#launchpadtoken).
+
+```typescript
+oneswap.swaps.launchpadTokens(): Promise<LaunchpadToken[]>
+```
+
+```typescript
+const tokens = await oneswap.swaps.launchpadTokens()
+console.log(tokens.map((t) => `${t.symbol} ${t.poolId}`))
+```
+
+You usually don't need this: from 1.5.0 the same tokens also appear in `pools.list()` and
+`tokens.list()`.
+
 ## `quotes.get`
 
 Quote a swap of `amount` `from`-tokens into `to`-tokens. The SDK resolves the pool that trades the pair (or takes `poolId` verbatim), derives the direction, and returns a [`QuoteResult`](/reference/types#quoteresult) — the quote plus the resolved `poolId` and `xToY`.
@@ -273,6 +297,10 @@ console.log(quote.poolId)         // the pool the pair resolved to
 console.log(quote.xToY)           // direction within that pool
 ```
 
+A graduated launchpad token's pool (from 1.5.0) is quoted the same way. Its quote has
+`venue: 'launchpad'`, and `networkFee` gives the CC network fee already taken out of `amountOut`.
+See [Graduated launchpad tokens](/guides/launchpad-swaps).
+
 Throws [`NoDirectPoolError`](/guides/error-handling#the-no-direct-pool-case) when no pool trades the pair (there is no multi-hop routing) and `AmbiguousPoolPairError` (with `candidates`) when several do — retry with `poolId`. The pool list backing symbol resolution is cached for 30 seconds per client instance.
 
 <Note>
@@ -288,7 +316,10 @@ Throws [`NoDirectPoolError`](/guides/error-handling#the-no-direct-pool-case) whe
 
 ## `pools.list`
 
-All pools available to the caller, with live reserves and fee configuration.
+All pools available to the caller, with live reserves and fee configuration. From SDK 1.5.0
+the list also includes one pool per graduated launchpad token (`id` `launchpad:<coinId>`,
+`venue: 'launchpad'`, token/CC). If the launchpad pools can't be loaded, the DEX pools are still
+returned.
 
 ```typescript
 oneswap.pools.list(): Promise<Pool[]>
@@ -312,6 +343,9 @@ oneswap.pools.get(poolId: string): Promise<PoolDetail>  // { pool, swaps }
 <ParamField path="poolId" type="string" required>
   The pool id (`rt-...`), from `pools.list()` or a quote's `poolId`.
 </ParamField>
+
+For a graduated launchpad pool (`launchpad:<coinId>`), `pools.get` returns the pool with an empty
+`swaps` list.
 
 ```typescript
 const { pool, swaps } = await oneswap.pools.get('rt-...')
@@ -341,6 +375,8 @@ console.log(ticker.volume24h.usd)        // 24h volume in USD
 console.log(ticker.volume24h.swaps)      // number of swaps in the window
 ```
 
+`getTicker` is for DEX pools only and throws `ValidationError` for a `launchpad:` pool id.
+
 `priceChange24h` fields are `null` until the pool's price history is at least 24h old, and `price.usd` is `null` for pools that cannot be USD-priced (e.g. unseeded pools).
 
 ## `tokens.list`
@@ -355,3 +391,6 @@ oneswap.tokens.list(): Promise<Token[]>
 const tokens = await oneswap.tokens.list()
 console.log(tokens.map((t) => t.symbol)) // ['CC', 'CBTC', ...]
 ```
+
+From SDK 1.5.0 the list also includes graduated launchpad tokens, with `venue: 'launchpad'` and
+their `poolId`.

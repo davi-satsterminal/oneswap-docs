@@ -25,6 +25,7 @@
       "group": "Guides",
       "pages": [
         "guides/swaps",
+        "guides/launchpad-swaps",
         "guides/api-keys",
         "guides/trader-sdk",
         "guides/launchpad-sdk",
