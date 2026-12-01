@@ -88,6 +88,8 @@ interface Swap {
   amountOut?: number | null     // set once returned
   senderParty?: string | null   // the party that funded (output is returned here)
   error?: string | null
+  venue?: 'pool' | 'launchpad'  // 1.5.0+: 'launchpad' for a graduated launchpad token's pool
+  networkFee?: { amount: number; symbol: string } | null // 1.5.0+, launchpad only: CC network fee
 }
 ```
 
@@ -103,6 +105,8 @@ interface Swap {
 | `amountOut` | The returned amount of `outSymbol`; set once `status` is `returned`. |
 | `senderParty` | The party that funded the deposit; the output is returned here. |
 | `error` | Set when `status` is `failed`. |
+| `venue` | `'launchpad'` for a [graduated launchpad token](/guides/launchpad-swaps) swap, otherwise `'pool'`. |
+| `networkFee` | Launchpad swaps only: the CC network fee, taken from the CC side of the swap. Before the swap returns this is the most it can be; afterwards it is the fee actually taken. |
 
 ## `GetQuoteArgs`
 
@@ -125,6 +129,9 @@ A swap quote. Amounts are numbers denominated in the input/output token.
 ```typescript
 interface Quote {
   amountOut: number            // expected output in the `to` token
+  venue?: 'pool' | 'launchpad' // 1.5.0+: 'launchpad' for a graduated launchpad token's pool
+  networkFee?: { amount: number; symbol: string } | null // 1.5.0+, launchpad only: the CC
+                               // network fee already deducted from amountOut
   priceImpactPct: number       // price impact of this trade size, in percent
   networkFeeIn: number         // per-swap network fee carved from the input. Priced with the
                                // settlement fee model when quoting with your SDK key
@@ -172,7 +179,26 @@ interface Token {
   admin: string        // on-ledger instrument admin party
   id: string           // on-ledger instrument id, e.g. 'Amulet'
   registryUrl?: string // registrar base URL, when the token needs a dedicated one
+  venue?: 'pool' | 'launchpad' // 1.5.0+: 'launchpad' for a graduated launchpad token
+  poolId?: string      // 1.5.0+, launchpad tokens only: the token's pool, 'launchpad:<coinId>'
 }
+
+## `LaunchpadToken`
+
+<Info>Added in SDK 1.5.0.</Info>
+
+One entry from `swaps.launchpadTokens()`: a graduated launchpad token that trades against CC.
+
+```typescript
+interface LaunchpadToken {
+  symbol: string  // display symbol
+  name: string
+  coinId: string
+  poolId: string  // 'launchpad:<coinId>' — pass to quotes.get or createSwap
+  admin: string   // on-ledger instrument admin party
+  id: string      // on-ledger instrument id
+}
+```
 ```
 
 ## `Pool`
@@ -187,8 +213,9 @@ interface PoolAsset {
 }
 
 interface Pool {
-  id: string                        // 'rt-...'
+  id: string                        // 'rt-...', or 'launchpad:<coinId>' for a graduated launchpad token
   name: string | null
+  venue?: 'pool' | 'launchpad'      // 1.5.0+: 'launchpad' (assetX = the token, assetY = CC)
   assetX: PoolAsset
   assetY: PoolAsset
   reserveX: number                  // live reserve of assetX

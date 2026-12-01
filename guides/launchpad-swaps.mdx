@@ -1,0 +1,102 @@
+---
+title: "Graduated launchpad tokens"
+description: "Swap graduated OneSwap Launchpad tokens against CC with the same SDK calls you use for DEX pools."
+---
+
+From SDK **1.5.0**, graduated [Launchpad](/guides/launchpad-sdk) tokens trade through the same
+calls as DEX pools: `pools.list`, `tokens.list`, `quotes.get`, and `swaps.createSwap`. You don't
+need a new client, key, or flow. Upgrade the package and the tokens appear.
+
+```bash
+npm install @oneswap/sdk@^1.5.0
+```
+
+## Which tokens
+
+Only tokens that have **graduated** from their bonding curve, with their liquidity moved into
+their pool, are listed, quoted, or swapped. A token still on its curve never appears, and
+`createSwap` refuses it with HTTP 400 before any deposit party is created. Each graduated token
+trades against **CC (Amulet)** only.
+
+Each graduated token has one pool:
+
+| Field | Value |
+|---|---|
+| `id` | `launchpad:<coinId>` |
+| `name` | `SYMBOL/CC` |
+| `venue` | `'launchpad'` (DEX pools have no `venue`) |
+| `assetX` / `assetY` | the token / CC |
+| `feeBps` | the token's pool fee (currently `100`, 1%) |
+
+## List, quote, and swap
+
+```typescript
+import { OneSwap } from '@oneswap/sdk'
+
+const oneswap = new OneSwap({ apiKey: process.env.ONESWAP_API_KEY! })
+
+// 1. Find graduated tokens alongside DEX pools
+const pools = await oneswap.pools.list()
+const launchpad = pools.filter((p) => p.venue === 'launchpad')
+console.log(launchpad.map((p) => p.name)) // e.g. ['BLESSAH/CC', 'JOSE/CC']
+
+// 2. Quote a buy: 50 CC into JOSE
+const quote = await oneswap.quotes.get({ from: 'CC', to: 'JOSE', amount: 50 })
+console.log(quote.venue)       // 'launchpad'
+console.log(quote.amountOut)   // JOSE out, net of the pool fee and the network fee
+console.log(quote.networkFee)  // { amount: 4.56, symbol: 'CC' }
+
+// 3. Create the swap against the pool you quoted
+const swap = await oneswap.swaps.createSwap({
+  userRef: 'user-1042',
+  inSymbol: 'CC',
+  amountIn: 50,
+  outSymbol: 'JOSE',
+  poolId: quote.poolId, // 'launchpad:<coinId>'
+  slippageBps: 100,
+})
+
+// 4. The user sends 50 CC to swap.depositParty; the JOSE comes back to them
+const done = await oneswap.swaps.waitForSwap(swap.id)
+console.log(done.status, done.amountOut, done.networkFee)
+```
+
+Selling works the same way in reverse: `from: 'JOSE', to: 'CC'`, and the user deposits JOSE.
+
+The rest of the [swap lifecycle](/guides/swaps) is unchanged: one open swap per `userRef`,
+a 60-minute deposit deadline, 1% deposit tolerance, `minOut` and `slippageBps`, return to
+sender, and `cancel` before deposit.
+
+## Fees
+
+- **Pool fee:** the token's pool fee (`feeBps`, currently 1%).
+- **Network fee in CC:** taken from the CC side of the swap, from the CC deposit on a buy or
+  the CC proceeds on a sell. It is reported as `networkFee: { amount, symbol: 'CC' }` on both
+  the quote and the swap.
+  - Before a swap returns, `swap.networkFee` is the most it can be.
+  - Afterwards, it is the fee actually taken.
+
+`quote.amountOut` is already net of both fees, so use it as the basis for `minOut`.
+
+## Settlement
+
+A graduated-token swap settles in a **single transaction**: the whole trade commits, or nothing
+moves and the deposit is refunded.
+
+## Older SDK versions
+
+On SDK 1.4 and earlier, `pools.list`, `tokens.list`, and `quotes.get` don't include graduated
+tokens. `createSwap` with a graduated token's symbol still works, because the backend resolves
+the pair.
+
+If the OneSwap API can't be reached for launchpad pools, SDK 1.5.0 still returns the DEX pools
+and leaves the launchpad pools out.
+
+## Listing just the tokens
+
+`swaps.launchpadTokens()` returns only the swappable graduated tokens, each with its `poolId`:
+
+```typescript
+const tokens = await oneswap.swaps.launchpadTokens()
+// [{ symbol: 'JOSE', name: '...', coinId: '...', poolId: 'launchpad:...', admin: '...', id: '...' }]
+```
