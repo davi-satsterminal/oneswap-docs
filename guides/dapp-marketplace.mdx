@@ -1,0 +1,112 @@
+---
+title: "Marketplace checkout"
+description: "Let one member sell an item to another, collect an optional creator royalty, and deliver the item against a verified receipt."
+---
+
+A member can sell an item on your site for CC or your transferable creator token. The buyer approves one payment in OneSwap Wallet. For example, on a 20 CC sale with a 5% royalty, the seller receives 19 CC and your treasury receives 1 CC in the same transaction. The wallet shows the buyer’s network fee separately. Your app keeps track of who owns the item and delivers it after settlement.
+
+## Set up your marketplace
+
+1. [Register your site and install the SDK](/guides/creator-dapp-sdk). In **My launches → dApps → Marketplace**, set **Member sales** to **Open to new sales**.
+2. Choose which currencies sellers can use. CC works before and after graduation. Your registered token must have graduated and support transfers. Set an optional minimum and maximum price for each currency. Each listing uses a single currency.
+3. Set **Treasury royalty (%)** to a value from 0 to 99.99 and choose **Save marketplace settings**. A zero royalty sends the full price to the seller. For a positive royalty, enable incoming transfers for the chosen asset in the creator wallet. Use separate buyer, seller and royalty-recipient wallets.
+4. On your backend, read the signed-in member with `sdk.auth.me(accessToken)`. Show marketplace actions when `member.capabilities.marketplace === true`. Use `member.subject` as the member ID in your database. It is private to your app. Sellers and buyers do not need to share a public party ID, username or balance.
+
+## List an item for sale
+
+Use the seller’s session to quote the price. Show them `sellerAmount`, `royaltyAmount`, and `expiresAt`. In the SDK, a 5% royalty is `500` basis points. If the quote returns `SELLER_RECEIVING_REQUIRED`, send the seller to `sdk.listings.receivingUrl(asset)` to enable incoming payments, then retry. For `TREASURY_RECEIVING_REQUIRED`, the creator must enable receipt in the treasury wallet.
+
+```js
+const quote = await sdk.listings.quote(seller.accessToken, { asset: 'cc', amount: '20' })
+```
+
+Verify the seller owns the item. In one database transaction, lock it against other sales or transfers and save a unique `listingRef`, the item ID, seller subject and quote. In the snippets below, `sale`, `order`, `orders` and `inventory` refer to records or functions in **your backend**. The [runnable example](#try-a-sale-on-devnet) implements them with SQLite.
+
+```js
+const listing = await sdk.listings.create(seller.accessToken, {
+  listingRef: sale.reference,
+  itemId: sale.itemId,
+  label: sale.itemName,
+  asset: sale.quote.asset,
+  amount: sale.quote.amount,
+  expectedRoyaltyBps: sale.quote.royaltyBps,
+})
+const reviewUrl = sdk.listings.confirmationUrl(listing.id)
+```
+
+Before saving the listing ID, compare the returned seller subject, item ID, label, listing reference, currency, price and split to your locked record. Send the seller to `reviewUrl` once they match. A new listing is `pending_seller` until the seller confirms the terms in OneSwap Wallet. A declined draft is cancelled. An unconfirmed draft expires after 15 minutes or at its listing expiry, whichever comes first. If creation times out, retry with the same reference and terms. If OneSwap returns `ROYALTY_CHANGED`, get a new quote and have the seller review the new split.
+
+## Take a buyer’s payment
+
+When the buyer selects an item, fetch its listing with `sdk.listings.get(buyer.accessToken, listingId)`. Offer **Review purchase** only when its status is `listed` and `expiresAt` is in the future. Check that it matches the seller, item and terms you stored. Persist an order ID, the buyer’s subject and that exact listing before requesting an invoice. Each listing can have one active buyer reservation.
+
+```js
+import { matchesPaymentOrder } from '@oneswap/dapp-sdk/server'
+
+const payment = await sdk.payments.create(buyer.accessToken, {
+  listingId: sale.listing.id,
+  orderId: order.id,
+})
+const expected = {
+  id: payment.id,
+  orderId: order.id,
+  subject: order.buyerSubject,
+  experienceId: null,
+  listing: sale.listing,
+  legs: [{
+    kind: sale.listing.asset,
+    amount: sale.listing.amount,
+    symbol: sale.symbol,
+    instrument: sale.instrument,
+  }],
+}
+if (!matchesPaymentOrder(payment, expected)) throw new Error('Invoice does not match order')
+await orders.bindInvoiceOnce(order.id, expected)
+```
+
+Read `sale.symbol` and `sale.instrument` (instrument admin and ID) from your own server configuration for this network and currency. Return the bound payment ID to the buyer’s browser and open the wallet with `openCheckout(paymentId, network)` from `@oneswap/dapp-sdk/browser`. The buyer reviews the split and approves the payment.
+
+## Verify payment and deliver once
+
+Your backend can check the receipt with its app secret even after the buyer leaves. Load the expected order saved when you bound the invoice. Deliver only when the SDK verifies the paid receipt against that order, including its buyer, seller, item, currency, price and royalty split.
+
+```js
+import { isPaidReceiptFor } from '@oneswap/dapp-sdk/server'
+
+const expected = await orders.loadBoundInvoice(orderId)
+const receipt = await sdk.payments.receipt(expected.id)
+if (isPaidReceiptFor(receipt, expected)) {
+  await inventory.transferOnce({
+    itemId: expected.listing.itemId,
+    from: expected.listing.sellerSubject,
+    to: expected.subject,
+    paymentId: expected.id,
+  })
+}
+```
+
+Implement `transferOnce` so one database transaction checks the reservation and original owner, assigns the buyer as owner, and records the unique payment ID as delivered. This lets a worker restart and recheck the same receipt safely. For delivery through another service, use a durable outbox and the same payment ID as the idempotency key.
+
+| If this happens | How to recover |
+| --- | --- |
+| The buyer loses the wallet link | Let that buyer resume the saved order with its original order ID and listing. If OneSwap created the invoice, the same request returns it, including a closed or expired result. If the first request never arrived and the listing is still available, resuming creates the first invoice for that order. Payment still requires wallet approval. |
+| A buyer already reserved the item or the payment is still processing | Keep the item locked. Check the original payment until the outcome is known. Check the listing again before offering it to anyone else. |
+| The seller withdraws the item | Call `sdk.listings.cancel(seller.accessToken, listingId)` and read the listing again. Unlock the unsold item once the listing is `cancelled` or `expired`. A new sale needs a new reference and seller confirmation. |
+| The creator changes the price limits or royalty | Confirmed listings keep their terms. Disabling a currency or closing member sales stops new submissions. Continue checking receipts for payments already submitted. |
+
+## Try a sale on DevNet
+
+The npm package includes a merchant example with persistent SQLite inventory. Use Node.js 22.13 or later and follow the [example server setup](/guides/creator-dapp-sdk#try-the-included-member-site). Configure `DAPP_NETWORK=devnet`, `DAPP_ID`, `DAPP_SECRET`, the registered HTTPS `EXAMPLE_ORIGIN` and a persistent `EXAMPLE_DATABASE` outside your web root. Enable the marketplace in your DevNet creator dashboard. Set `MARKETPLACE_CC_ADMIN` to the DevNet CC instrument admin, or set `MARKETPLACE_TOKEN_ADMIN`, `MARKETPLACE_TOKEN_ID` and `MARKETPLACE_TOKEN_SYMBOL` for your registered transferable token.
+
+1. Start the example with `node ./node_modules/@oneswap/dapp-sdk/example/server.mjs`. Connect the seller and copy **Your app-specific member ID**.
+2. Set `SELLER_MEMBER_ID` to the ID copied in step 1. With the same environment and database, seed an item.
+
+   ```sh
+   node ./node_modules/@oneswap/dapp-sdk/example/server.mjs --stock-market-item edition-001 "$SELLER_MEMBER_ID" "First edition"
+   ```
+
+3. Have the seller set a price and confirm the listing in their wallet. From a separate funded buyer wallet, choose **Check availability**, then **Review purchase**. Approve the sale in OneSwap Wallet.
+4. Return to the site and check that the buyer owns the item. If the wallet link was interrupted, the original buyer can use **Your recent purchases → Resume checkout**. After the invoice is linked, **View wallet receipt** opens that invoice. The buyer can find settled receipts under **Purchase receipts** in OneSwap Wallet even after disconnecting.
+
+
+To test recovery, restart the worker with the same database and confirm that the paid item changes owner only once. For a delivery question, use the payment ID on the wallet receipt to find the original order and its delivery status in your database.
