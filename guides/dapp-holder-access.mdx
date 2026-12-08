@@ -50,6 +50,8 @@ A member can use the same OneSwap connection for up to 24 hours from the time th
 
 Your website controls its own session. To keep the member connected for the available time, use the token deadline for both the authenticated server-side session and the rotated cookie’s `Max-Age` (in seconds remaining). A shorter cookie, an earlier website session timeout, or a restart with sessions stored only in memory can prompt the member to sign in sooner. Store sessions in a shared server-side store if they need to survive restarts or requests to different instances.
 
+The starter in `@oneswap/dapp-sdk@0.4.0` sets a 10-minute cookie. If you use that version of the starter, update its authenticated cookie to follow `expires_in`. Keep the pre-sign-in cookie tied to the pending request’s deadline.
+
 When an access token expires or the member disconnects in OneSwap Wallet, clear the local wallet connection and start sign-in again when the member needs it. To disconnect from your site, call `oneswap.auth.revoke(accessToken)` and clear the local wallet session. Each checkout still requires the buyer’s approval.
 
 ## Display a username or balances
