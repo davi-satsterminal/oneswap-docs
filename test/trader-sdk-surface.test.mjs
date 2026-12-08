@@ -9,7 +9,7 @@ test("Trader SDK guide exposes SDK methods, not the HTTP API", async () => {
   const guide = await readFile(guideUrl, "utf8");
   const forbidden = ["https://api.", "/api/", "curl ", "x-trader-key", "## Other endpoints"];
   assert.deepEqual(forbidden.filter((term) => guide.includes(term)), []);
-  for (const method of ["new TraderSDK", ".pools()", ".balances()", ".quote(", ".swap(", ".history(", ".tokens(", ".intent("]) {
+  for (const method of ["new TraderSDK", ".pools()", ".balances()", ".quote(", ".swap(", ".history(", ".tokens(", ".intent(", ".quoteAddLiquidity(", ".addLiquidity(", ".removeLiquidity(", ".positions()"]) {
     assert.ok(guide.includes(method), `missing SDK method example: ${method}`);
   }
 });
