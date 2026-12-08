@@ -1,6 +1,6 @@
 ---
 title: "Trader SDK"
-description: "Trade pools and launchpad coins on a OneSwap wallet with an administrator-issued Trader SDK key."
+description: "Trade pools and launchpad coins, and provide pool liquidity, on a OneSwap wallet with an administrator-issued Trader SDK key."
 ---
 
 The Trader SDK lets an approved OneSwap account trade its own wallet from a server-side
@@ -138,6 +138,57 @@ if (result.status === 'reserved' && result.intentId) {
 Synchronous pools return their settlement result directly. For an asynchronous pool, poll
 the returned intent until it reaches a terminal state. Three-token settlement is available
 only on synchronous atomic pools.
+
+## Add and remove liquidity
+
+Version 0.6.0 adds pool liquidity on the bound wallet. Quote one side and the SDK pairs the
+other at the pool's current ratio:
+
+```ts
+const q = await trader.quoteAddLiquidity({ poolId: pool.id, amountX: 10 })
+if (q.sufficient) {
+  const added = await trader.addLiquidity({
+    poolId: pool.id,
+    amountX: q.amountX,
+    amountY: q.amountY,
+  })
+  console.log(added.lpTokens)
+}
+```
+
+List the wallet's positions and withdraw:
+
+```ts
+const position = (await trader.positions()).find((p) => p.poolId === pool.id)
+if (position) {
+  console.log(position.sharePct, position.valueX, position.valueY)
+
+  // Withdraw everything that is not locked.
+  const removed = await trader.removeLiquidity({
+    poolId: pool.id,
+    lpTokens: position.availableLpExact,
+  })
+  console.log(removed.amountX, removed.amountY)
+}
+```
+
+| Call | Does |
+|---|---|
+| `trader.quoteAddLiquidity({ poolId, amountX?, amountY? })` | Pairs the other side at the pool ratio and reports `sufficient`, the wallet balances, and `blocked` when the pool refuses deposits. |
+| `trader.addLiquidity({ poolId, amountX, amountY })` | Deposits both tokens and mints LP tokens. Only the pool-ratio part of each amount is used. |
+| `trader.removeLiquidity({ poolId, lpTokens })` | Burns LP tokens and returns both tokens to the wallet. |
+| `trader.positions()` | The wallet's LP positions: `lpTokensExact`, `sharePct`, `valueX`, `valueY`, `lockedLpExact`, `availableLpExact`. |
+
+- Amounts can be strings. Pass `availableLpExact` as a string to withdraw an exact balance.
+- Adding and removing liquidity do not use prepaid CC.
+- Both calls send an idempotency key (generated when you pass none) and retry busy,
+  rate-limited, network, and timeout failures with the same key, so a retry never adds or
+  removes twice.
+- Adding needs access to the pool. Removing always works for your own position, but LP held
+  by an active lock cannot be removed until the lock ends.
+- An empty pool has no ratio to pair against: the first deposit sets the price, so give both
+  amounts.
+- Self-custody wallets need an active mandate that covers both pool tokens.
 
 ## Trade launchpad coins
 
