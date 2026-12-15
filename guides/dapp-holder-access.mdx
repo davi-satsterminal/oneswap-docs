@@ -30,18 +30,29 @@ In the registered callback handler, consume the pending request once. Build the 
 const pending = await sessions.takePending(sessionId)
 const callbackUrl = new URL(req.url, process.env.EXAMPLE_ORIGIN)
 
+const exchangeStartedAt = Date.now()
 const grant = await oneswap.auth.finishSignIn(pending, callbackUrl.href)
 const member = await oneswap.auth.me(grant.access_token)
 
 await sessions.rotateAndSave(sessionId, {
   accessToken: grant.access_token,
-  accessExpiresAt: Date.now() + grant.expires_in * 1000,
+  accessExpiresAt: exchangeStartedAt + grant.expires_in * 1000,
   subject: member.subject,
   network: member.network,
 })
 ```
 
-Mount this handler only at the registered callback path. Make `takePending` atomic so two callbacks cannot reuse one request. After success, return the rotated session cookie and redirect to a clean application URL. Keep the verifier, codes and access token out of client code, logs and analytics. If the member declines, return them to your public site. Access tokens expire after ten minutes. Start sign-in again when necessary. To disconnect, call `oneswap.auth.revoke(accessToken)` and clear your local session.
+Mount this handler only at the registered callback path. Make `takePending` atomic so two callbacks cannot reuse one request. After success, return the rotated session cookie and redirect to a clean application URL. Keep the verifier, codes and access token out of client code, logs and analytics. If the member declines, return them to your public site.
+
+### How long a connection lasts
+
+A member can use the same OneSwap connection for up to 24 hours from the time they approve it. The sign-in request before approval expires after 10 minutes. The token response gives its remaining lifetime in seconds as `expires_in`. Use the value returned for each token, even when it is shorter.
+
+Your website controls its own session. To keep the member connected for the available time, use the token deadline for both the authenticated server-side session and the rotated cookie’s `Max-Age` (in seconds remaining). A shorter cookie, an earlier website session timeout, or a restart with sessions stored only in memory can prompt the member to sign in sooner. Store sessions in a shared server-side store if they need to survive restarts or requests to different instances.
+
+The starter in `@oneswap/dapp-sdk@0.4.0` sets a 10-minute cookie. If you use that version of the starter, update its authenticated cookie to follow `expires_in`. Keep the pre-sign-in cookie tied to the pending request’s deadline.
+
+When an access token expires or the member disconnects in OneSwap Wallet, clear the local wallet connection and start sign-in again when the member needs it. To disconnect from your site, call `oneswap.auth.revoke(accessToken)` and clear the local wallet session. Each checkout still requires the buyer’s approval.
 
 ## Display a username or balances
 
