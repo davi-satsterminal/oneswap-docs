@@ -3,7 +3,7 @@ title: "Creator dApp SDK"
 description: "Register your token’s website, connect a OneSwap Wallet, and give members access to experiences on your site."
 ---
 
-Use the creator dApp SDK when you want someone to sign in to **your own website** with OneSwap Wallet. You can give access to holders of your token, sell a pass for CC, your token, or both, or propose a reward for a connected member. You define the content, prices and reward rules. OneSwap handles wallet consent and transfer approval.
+Use the creator dApp SDK when you want someone to sign in to **your own website** with OneSwap Wallet. You can give access to holders of your token, sell a pass for CC, your token, or both, or reward connected members. Approve a batch by hand or [fund an automated campaign](/guides/dapp-reward-campaigns) once and let your backend reserve awards within your limits. You define the content, prices and reward rules. OneSwap handles wallet consent and transfer approval.
 
 Any token creator can register a site from **My launches → dApps** on [OneSwap](https://www.oneswap.cc/launchpad/launches?tab=dapps). Sign in with your OneSwap account to try the [dApp sandbox](https://www.oneswap.cc/dapps/sandbox). It uses sample data and works before you register a dApp. For an end-to-end integration test with your own site and test assets, use DevNet.
 
@@ -16,7 +16,7 @@ Any token creator can register a site from **My launches → dApps** on [OneSwap
 | A purchase priced in both your token and CC | After token graduation and migration, when mixed checkout is enabled and your wallet can receive both assets directly |
 | A purchase priced in your token | After graduation and liquidity migration, when the token supports transfers |
 | Member marketplace sales | When the creator opens the marketplace and the network supports seller settlement |
-| Rewards funded from your treasury | After graduation and liquidity migration, when rewards are enabled for your token |
+| Manual batches and automated reward campaigns | After graduation and liquidity migration, when rewards are enabled for your token |
 
 ## Register your website
 
@@ -30,10 +30,10 @@ To check ownership yourself, open **Website settings** and select **Recheck now*
 
 ## Install the SDK
 
-Install version 0.4.0 from the npm registry in your backend project. The SDK requires Node.js 20 or newer. The bundled example below uses Node.js 22.13 or newer.
+Install version 0.5.0 from the npm registry in your backend project. The SDK requires Node.js 20 or newer. The bundled example below uses Node.js 22.13 or newer.
 
 ```bash
-npm install @oneswap/dapp-sdk@0.4.0
+npm install @oneswap/dapp-sdk@0.5.0
 ```
 
 Import the server client only in backend code. Select the network explicitly and use the app ID, secret and return URL from that same network.
@@ -70,6 +70,7 @@ The example keeps sessions in server memory. Use a shared server-side session st
   <Card title="Sign-in and holder access" icon="key" href="/guides/dapp-holder-access">Protect the first route in your own app.</Card>
   <Card title="Checkout" icon="cart-shopping" href="/guides/dapp-checkout">Sell an item and verify settlement before delivery.</Card>
   <Card title="Marketplace checkout" icon="store" href="/guides/dapp-marketplace">Let members sell items and verify the seller payout and creator royalty.</Card>
-  <Card title="Treasury rewards" icon="gift" href="/guides/dapp-rewards">Propose awards and show each member their receipt.</Card>
+  <Card title="Manual reward batches" icon="gift" href="/guides/dapp-rewards">Review and fund each list of recipients.</Card>
+  <Card title="Automated reward campaigns" icon="calendar-check" href="/guides/dapp-reward-campaigns">Set a budget and let your server reward members for verified activity.</Card>
   <Card title="Launchpad market data" icon="chart-line" href="/guides/launchpad-sdk">Read token prices, market activity and public quotes.</Card>
 </CardGroup>
