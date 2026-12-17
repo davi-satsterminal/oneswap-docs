@@ -1,0 +1,132 @@
+---
+title: "Automated reward campaigns"
+description: "Fund a token budget once, reserve awards from your server and track each member’s combined payout."
+---
+
+Use a campaign when members can earn your token repeatedly for free activities, such as completing lessons. You approve the limits and fund the campaign once. Your backend verifies each activity and reserves an award without another wallet approval.
+
+**A reservation sets tokens aside. Each member receives one combined payout when the campaign ends.** If a member earns 2 tokens on Monday and 3 on Tuesday, show 5 earned. Show 5 paid only when the transfer is confirmed.
+
+Members never pay in. Campaigns support your registered token only. They do not support CC prizes, escrow, wagers or pooled entry fees. For a list you want to review before each payout, use [manual reward batches](/guides/dapp-rewards).
+
+## Set up a campaign
+
+Start with a [verified app and server key](/guides/creator-dapp-sdk). Your token must have graduated and completed liquidity migration. On MainNet, a hosted creator wallet funds the campaign. Members can receive rewards in hosted or self-custody wallets. Have the full token budget in your creator wallet and enough prepaid CC to cover the quote.
+
+1. In [My launches](https://www.oneswap.cc/launchpad/launches?tab=dapps), choose your token. Open **dApps → Rewards → Automated campaigns → Create campaign**.
+2. Name the campaign and set the limits below. Choose **Review campaign and fee**. Check the amounts and the end time. **You cannot change the terms after approval.**
+3. Approve the prepaid CC charge. Then select **Fund campaign** and confirm the separate token transfer to the campaign vault by the deadline shown. On DevNet, a self-custody wallet may quote a separate transfer fee. If funding is still confirming, check the same campaign before taking another action.
+4. When the campaign is **Active**, copy the **Campaign ID** and select **Create campaign key**. Save the key in your award service’s secret manager. You can only see the full key once.
+
+| Setting | How to choose it |
+| --- | --- |
+| Total budget | Up to 1 billion tokens with up to 6 decimal places. OneSwap returns unused tokens after payouts. |
+| Per award | The largest amount your server can reserve for one event. |
+| Per member per day | At least the per-award limit. Each member has their own daily allowance. |
+| Total per day | At least the per-member limit and at most the budget. Both daily limits reset at 00:00 UTC. |
+| Unique recipients | Choose 1–2,000 members for the whole campaign. Each campaign can record up to 50,000 awards. |
+| End time | Enter local time. At approval, more than 5 minutes and at most 30 days must remain. |
+
+The first award to a member takes one recipient slot for the rest of the campaign. Repeat awards to that member use no extra slots. Once slots fill, existing recipients can keep earning within the limits. Other members can still sign in. You can usually have three campaigns open at once, subject to available capacity.
+
+**How fees work.** You prepay four setup units plus one transfer unit per recipient slot at the quoted CC rate. With ten slots, you prepay 14 units. If six members earn a total of 60 awards, OneSwap credits four unused units to your prepaid balance at closure. An expired or returned offer still uses its slot. Skipping funding still costs setup. If OneSwap cannot confirm that the token issuer is online, approval stops before you pay. If that check or token routing fails when you try to fund, OneSwap credits setup too when the campaign expires without a submitted deposit.
+
+## Reserve an award on your server
+
+Install [`@oneswap/dapp-sdk@0.5.0`](/guides/creator-dapp-sdk#install-the-sdk) or later. Use a separate server client per campaign. **Anyone with both keys can assign the remaining budget within your limits.** Keep the campaign key out of the website process, browsers, request logs and analytics.
+
+```js
+import { createDappClient } from '@oneswap/dapp-sdk/server'
+
+const worker = createDappClient({
+  network: 'devnet',
+  appId: process.env.DAPP_ID,
+  secret: process.env.DAPP_SECRET,
+  redirectUri: new URL('/callback', process.env.EXAMPLE_ORIGIN).href,
+  campaignKey: process.env.DAPP_CAMPAIGN_KEY,
+})
+```
+
+Use the [signed-in member’s](/guides/dapp-holder-access) app-specific `member.subject`. The member must have an active connection to this app when OneSwap reserves the award. The creator cannot receive an award. Members do not need to share balances or provide a wallet address.
+
+Verify the activity and prevent duplicate claims in your own backend. Save one record per eligible completion **before the first request**, with a unique constraint on the activity and member. Bind it to the original campaign, even if a new campaign starts later. Keep all four fields under server control.
+
+```js
+// Load this saved record from your database on every attempt.
+const award = await worker.rewards.award({
+  campaignId: completion.campaignId,
+  eventId: completion.eventId,
+  recipientId: completion.memberSubject,
+  amount: completion.amount,
+})
+```
+
+- Save the dashboard ID as `campaignId`. Give each member’s award its own stable `eventId`, even if several members complete the same lesson.
+- Use 1–128 ASCII characters for the event ID. Start with a letter or digit. You can also use `.`, `_`, `:` and `-` after the first character. IDs appear in URLs. Leave out personal data, member IDs and secrets.
+- Use a positive decimal string such as `'1.25'` with up to 10 decimal places. The wallet must be able to transfer the amount exactly. Avoid floating-point arithmetic.
+
+OneSwap enforces spending limits. Your app must verify the activity, protect against bots and decide how to handle multiple accounts. Never accept a recipient, amount or completion claim directly from a browser.
+
+## Track delivery
+
+Payouts start at the end time, when you end the campaign early, when the budget runs out or after the 50,000th award. Allow time for processing and wallet acceptance.
+
+Your award service can check an event even after the member signs out.
+
+```js
+const saved = await worker.rewards.awardStatus(completion.campaignId, completion.eventId)
+```
+
+On your website backend, use the [regular server client](/guides/creator-dapp-sdk#install-the-sdk) without a campaign key. Look up the event in the signed-in member’s own history. OneSwap checks their access token before returning their receipt.
+
+```js
+const result = await oneswap.rewards.awardReceipt(
+  session.accessToken, completion.campaignId, completion.eventId,
+)
+if (result.recipientId !== session.subject) throw new Error('Unexpected reward recipient')
+if (result.status === 'delivered') {
+  // Show one payout per campaign and member, even across multiple events.
+  showPayment(result.payoutAmount, result.receipt.recordedAt)
+}
+```
+
+`amount` belongs to this event. `payoutAmount` is the combined transfer. All delivered events for the same member and campaign share that transfer and its `receipt.updateId`. **Never add up the payout amounts from multiple events.**
+
+| Status | What to show the member |
+| --- | --- |
+| `reserved` | Earned. Payout starts when the campaign ends. |
+| `pending` | OneSwap is processing the payout. |
+| `awaiting_acceptance` | Open OneSwap Wallet and accept the transfer before `expiresAt`, if shown. |
+| `delivered` | The wallet received the combined payout. |
+| `returned` | The transfer returned to the campaign. |
+| `unknown` | Delivery is under review. Check the same event again later. |
+
+## Handle interruptions
+
+Queue bursts. The limit is 1,500 authenticated award submissions per app per rolling 60 seconds, shared across campaigns, keys and IPs. Retries count. Reads and creator controls have separate limits. The SDK leaves retries to your backend.
+
+| Response | What to do |
+| --- | --- |
+| Timeout, HTTP 5xx or an unverifiable response | Look up the same event with `awardStatus`. If you need to retry, use the exact original campaign, event, recipient and amount. Never create a replacement payment while the outcome is uncertain. |
+| HTTP 429 | Wait for `retryAfterMs` when provided, then back off and retry the same request. |
+| `REWARD_IDEMPOTENCY_CONFLICT` | The saved event has different terms. Stop and check your records. |
+| `REWARD_RECIPIENT_NOT_FOUND` | Check the app and recipient. Ask the member to reconnect if needed. |
+| `REWARD_DAILY_LIMIT` or `REWARD_MEMBER_DAILY_LIMIT` | Recheck eligibility after midnight UTC if the campaign is still active. |
+| `REWARD_MEMBER_LIMIT`, `REWARD_AWARD_LIMIT` or `REWARD_BUDGET_EXCEEDED` | Check slots, event count, maximum award and available budget. Leave rejected awards unconfirmed. |
+| `REWARD_NOT_ACTIVE`, `REWARD_EXPIRED` or `REWARD_PAUSED` | Stop new submissions and check the dashboard. Keep tracking existing awards. |
+
+**Pause awards** stops new reservations and keeps the end time and existing awards in place. If a key leaks, pause, revoke it and replace the compromised credentials before resuming. Replacing a campaign key invalidates the old one immediately.
+
+**End early → End and start payouts** permanently stops new awards. After settlement, check OneSwap Wallet for any offer to return unused tokens. Accept it before it expires.
+
+## Test with the DevNet starter
+
+1. Run the [included member site](/guides/creator-dapp-sdk#try-the-included-member-site) on DevNet. Fund a small [DevNet campaign](https://devnet.oneswap.cc/launchpad/launches?tab=dapps) that allows a one-token award.
+2. Sign in as a separate test member. Set `MEMBER_ID` to the ID on their example page.
+3. In a separate shell, use the same app, `DAPP_NETWORK=devnet`, origin and SQLite file as the website. Supply `DAPP_CAMPAIGN_ID` and `DAPP_CAMPAIGN_KEY` privately to the command below.
+
+```bash
+node node_modules/@oneswap/dapp-sdk/example/server.mjs --award lesson-001 "$MEMBER_ID" 1
+```
+
+Run the same command again. Verify there is still one award under **Recent awards**. Refresh the member page to see **Your latest campaign award**. End the campaign, accept any incoming offer and check for `delivered`. The starter’s `--award` command runs only on DevNet.

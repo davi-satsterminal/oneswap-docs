@@ -41,7 +41,8 @@
         "guides/dapp-holder-access",
         "guides/dapp-checkout",
         "guides/dapp-marketplace",
-        "guides/dapp-rewards"
+        "guides/dapp-rewards",
+        "guides/dapp-reward-campaigns"
       ]
     },
     {
